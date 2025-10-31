@@ -96,3 +96,5 @@ Kartais reikia pašalinti Sysmon (pvz., testuojant naują versiją, keičiant ko
 
 Jeigu tarnyba pašalinta sėkmingai, gausite klaidos pranešimą, kad tokios tarnybos nėra.
 
+<img width="975" height="154" alt="image" src="https://github.com/user-attachments/assets/7eef8532-0829-4d84-bffc-966d5b8dceb3" />
+
