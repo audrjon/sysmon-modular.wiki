@@ -24,3 +24,25 @@ Procesas vykdomas **administratoriaus teisėmis**, naudojant **Command Prompt** 
 ```bash
 Sysmon64.exe -accepteula -i
 ```
+
+### Parametrai
+
+- `-accepteula` – automatiškai sutinka su licencijos sąlygomis.  
+- `-i` – inicijuoja tarnybos diegimą.
+
+Šis diegimas paleidžia Sysmon su **numatytąja konfigūracija**, kuri registruoja pagrindinius įvykius.
+
+---
+
+## Diegimas naudojant konfigūraciją
+
+Siekiant valdyti, kokie įvykiai fiksuojami, Sysmon diegiamas naudojant **konfigūracinį failą**, dažnu atveju `sysmonconfig.xml` ar pan.
+
+### Diegimo pavyzdys
+
+```bash
+Sysmon64.exe -accepteula -i sysmonconfig.xml
+```
+Sysmon įdiegiama kaip tarnyba ir iš karto įkelia nurodytą konfigūraciją.
+
+
