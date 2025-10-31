@@ -13,6 +13,9 @@ Norint valdyti, kuriuose kompiuteriuose bus diegiamas Sysmon agentas, Domeno kon
 Į šią grupę įtraukiami tik tie kompiuteriai, kuriuose planuojama įdiegti arba testuoti Sysmon agentą.  
 Tokiu būdu Sysmon diegimas bus taikomas tik nurodytiems įrenginiams.
 
+<img width="975" height="784" alt="image" src="https://github.com/user-attachments/assets/40f315ab-e28b-494f-b3ed-dcfaf20e4632" />
+
+
 ---
 
 ## 2. Centralizuoto katalogo sukūrimas
@@ -30,6 +33,9 @@ Katalogas turi būti pasiekiamas visiems domeno nariams per SYSVOL struktūrą:
 
 Tai užtikrins, kad tik SG_Sysmon grupės nariai galės vykdyti Sysmon diegimo procesą.
 
+<img width="801" height="831" alt="image" src="https://github.com/user-attachments/assets/36fde0b2-9750-4081-b1a2-d4868775cc38" />
+
+
 ---
 
 ## 3. Failų paruošimas
@@ -40,6 +46,8 @@ Sukurtame kataloge patalpinami šie failai:
 - **Sigcheck** įrankis – (naudojamas pasirašymui ir tikrinimui)  
 - Sysmon konfigūracinis failas – sugeneruotas naudojant Sysmon Modular (pvz., **sysmon-config.xml**)  
 - Diegimo skriptas – PowerShell ar CMD skriptas, automatizuojantis agento diegimą ir atnaujinimą
+
+<img width="975" height="443" alt="image" src="https://github.com/user-attachments/assets/59e8c588-ee4f-4614-b84b-2554e498e72e" />
 
 ---
 
