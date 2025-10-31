@@ -255,3 +255,141 @@ Skriptas skirtas vykdyti su **administratoriaus teisėmis (elevated privileges)*
     }
 
     Write-Log "--- Sysmon Deployment Script Finished ---"
+
+# Veikimo logika (santrauka)
+
+| Veiksmas | Aprašymas |
+|-----------|------------|
+| **1. Sysmon aptikimas** | Patikrina, ar tarnyba „Sysmon64“ egzistuoja ir ar ji veikia. |
+| **2. Diegimas (jei nėra)** | Įdiegia Sysmon iš centrinio SYSVOL šaltinio ir paleidžia tarnybą. |
+| **3. Versijos palyginimas** | Naudojant „sigcheck“, tikrinama vietinio ir centrinio Sysmon64.exe versijų atitiktis. |
+| **4. Atnaujinimas (jei reikia)** | Jei versijos skiriasi – sena versija pašalinama, nauja įdiegiama. |
+| **5. Konfigūracijos palyginimas** | Naudojant hash palyginimą tikrinamas sysmon.xml failas. |
+| **6. Konfigūracijos atnaujinimas** | Jei konfigūracija pasikeitė – ji perkeliama ir pritaikoma komanda `sysmon64.exe -c sysmon.xml`. |
+| **7. Log failas** | Kiekvienas žingsnis registruojamas į log failą. |
+
+---
+
+## Naudojami pagrindiniai kintamieji ir keliai
+
+    $fqdn = (Get-WmiObject Win32_ComputerSystem).Domain
+
+    $SYSMONDIR   = "C:\Windows\Sysmon"
+    $SYSMONBIN   = "Sysmon64.exe"
+    $SYSMONCONF  = "sysmon.xml"
+    $SIGCHECK    = "sigcheck64.exe"
+
+    $GLBSYSMONBIN    = "\\$fqdn\sysvol\$fqdn\Sysmon\$SYSMONBIN"
+    $GLBSYSMONCONFIG = "\\$fqdn\sysvol\$fqdn\Sysmon\$SYSMONCONF"
+    $GLBSIGCHECK     = "\\$fqdn\sysvol\$fqdn\Sysmon\$SIGCHECK"
+
+### Paaiškinimai
+
+- **$fqdn** – nustato domeno pavadinimą (pvz., *corp.example.com*).  
+- **$SYSMONDIR** – vietinis Sysmon darbinis katalogas (lokalus diske).  
+- **$GLBSYSMONBIN**, **$GLBSYSMONCONFIG**, **$GLBSIGCHECK** – keliai į centrinį SYSVOL katalogą, iš kur paimami reikalingi failai.
+
+---
+
+## Įvykių registravimas (logging)
+
+Visi veiksmai registruojami log faile:
+
+    $LOGFILE = "$SYSMONDIR\Sysmon_Deployment.log"
+
+### Rašymui naudojama funkcija
+
+    function Write-Log {
+        param([string]$Message)
+        $Timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+        $LogEntry = "[$Timestamp] $Message"
+        Write-Output $LogEntry
+        $LogEntry | Out-File -FilePath $LOGFILE -Append -Encoding UTF8
+    }
+
+**Rezultatas:**  
+Visi skripto veiksmai, klaidos ir statusai išsaugomi faile:  
+`C:\Windows\Sysmon\Sysmon_Deployment.log`
+
+---
+
+## Pavyzdiniai scenarijai
+
+### 1. Sysmon nėra įdiegtas
+
+Jei tarnyba „Sysmon64“ nerasta:
+
+- Skriptas kopijuoja **Sysmon64.exe**, **sysmon.xml** ir **sigcheck64.exe** iš SYSVOL;
+- Įdiegia Sysmon su komanda:
+
+        .\Sysmon64.exe -i sysmon.xml -accepteula
+
+- Užregistruoja įvykį log faile:
+
+        [2025-10-31 09:00:00] Sysmon installed successfully (Exit Code 0).
+
+---
+
+### 2. Sysmon įdiegtas, bet konfigūracija pasikeitė
+
+Jei **sysmon.xml** hash reikšmė neatitinka originalios:
+
+- Naujas failas nukopijuojamas lokaliai;
+- Atnaujinimas vykdomas:
+
+        .\Sysmon64.exe -c sysmon.xml
+
+- Log faile užfiksuojama:
+
+        [2025-10-31 09:10:00] Configuration difference detected. Applying new configuration...
+        [2025-10-31 09:10:01] New configuration applied successfully.
+
+---
+
+### 3. Sysmon versija pasikeitusi
+
+Jei skiriasi vietinė ir nauja **Sysmon64.exe** versijos:
+
+- Atliekamas senos versijos pašalinimas:
+
+        .\Sysmon64.exe -u
+
+- Naujas failas įdiegiamas iš SYSVOL:
+
+        .\Sysmon64.exe -i sysmon.xml -accepteula
+
+- Log faile įrašoma:
+
+        [2025-10-31 09:15:00] Binary version difference detected (v15.0 vs v15.1). Upgrading Sysmon...
+        [2025-10-31 09:15:10] Sysmon binary successfully upgraded.
+
+---
+
+## Klaidos ir saugumo tikrinimai
+
+Skriptas užfiksuoja ir atvaizduoja klaidas, pvz.:
+
+- **Nepavyko įdiegti Sysmon:**
+
+        CRITICAL ERROR: Sysmon installation failed with Exit Code 1.
+
+- **Nesuderinama konfigūracija:**
+
+        The installed Sysmon binary version may be too old to parse the new configuration file.
+
+Tokie įrašai leidžia SOC komandai greitai identifikuoti, ar problema susijusi su netinkamu failu, versija ar teisių stoka.
+
+---
+
+## Praktikoje fiksuota informacija
+
+**Pvz.** Jei sistemoje Sysmon aplikacijos nėra:
+
+<img width="975" height="227" alt="image" src="https://github.com/user-attachments/assets/18200343-49ec-4619-b762-c2cc8cbd68cc" />
+
+**Pvz.** Jei Sysmon aplikacija jau buvo įdiegta (atnaujinamas tik konfigūracinis failas, jei jis buvo keistas):
+
+<img width="975" height="205" alt="image" src="https://github.com/user-attachments/assets/a81ed585-6783-4c4c-8346-f56b3f9a1204" />
+
+---
+
