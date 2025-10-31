@@ -2,6 +2,8 @@
 
 **Sysmon Modular** – tai bendruomenės palaikomas projektas (repozitorija), kuriame Sysmon konfigūracija suskaidyta į mažus, modulius sudarančius XML failus pagal Sysmon įvykių tipus ir paskirtį (include/exclude).
 
+<img width="975" height="950" alt="image" src="https://github.com/user-attachments/assets/e531ddd0-233e-4599-b7da-723ee4e33209" />
+
 ---
 
 ## Pagrindinės savybės
@@ -265,6 +267,7 @@ Po generavimo galima palyginti konfigūracijų failus su ir be „Splunk“ obje
 <img width="975" height="243" alt="image" src="https://github.com/user-attachments/assets/c7ac9f24-adc8-4898-8993-bfdaf05222ae" />
 
 4. **Rekomendacijos**  
+
 Visada patikrinkite, ar pašalinamos išimtys atitinka jūsų aplinkos realijas.
 Normaliu atveju, jei aplikacija nėra naudojama jūsų tinkle, ją verta pašalinti iš „exclude“ sąrašo.
 Tokiu būdu, jei tokios aplikacijos procesas netikėtai atsirastų darbo vietoje, Sysmon jį užfiksuotų – suteikdamas vertingą informaciją SOC analitikams.
