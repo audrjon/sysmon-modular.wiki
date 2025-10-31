@@ -59,3 +59,199 @@ Diegimo skripto logika paremta dviem pagrindiniais veiksmais:
 2. Jei Sysmon jau įdiegtas – atnaujinti konfigūraciją.  
 
 Šis procesas automatizuojamas **Scheduled Task** mechanizmu, t. y. kompiuteryje sukuriamas suplanuotas darbas, kuris periodiškai vykdo skriptą ir užtikrina, kad Sysmon konfigūracija visada būtų naujausia.
+
+
+# SysmonDeployment.ps1 – centralizuoto diegimo skripto detalizavimas
+
+Skriptas **SysmonDeployment.ps1** skirtas automatiniam Sysmon agento diegimui ir palaikymui iš centrinio **SYSVOL** katalogo.  
+Jis leidžia SOC ar IT administratoriui centralizuotai:
+
+- įdiegti Sysmon, jei jis dar nėra įdiegtas;
+- automatiškai atnaujinti Sysmon versiją, jei pasikeičia dvejetainis failas;
+- atnaujinti Sysmon konfigūraciją, kai pakeičiamas sysmon.xml.
+
+Skriptas skirtas vykdyti su **administratoriaus teisėmis (elevated privileges)** ir gali būti vykdomas per **PowerShell** (paleidžiant lokaliai) arba **Scheduled Task** mechanizmą.
+
+---
+
+    # Requires: Elevated/Administrator privileges to run.
+    # Context: This script ensures Sysmon is installed, running, and updated (both binary and config)
+    # from a central SYSVOL share, addressing the challenge of restarting modern Sysmon versions (v15+)
+    # which run as a protected process.
+
+    # Get domain FQDN (e.g., corp.example.com)
+    $fqdn = (Get-WmiObject Win32_ComputerSystem).Domain
+
+    # Local working directory and filenames
+    $SYSMONDIR = "C:\windows\sysmon"
+    $SYSMONBIN = "Sysmon64.exe"
+    $SYSMONCONF = "sysmon.xml"
+    $SIGCHECK = "sigcheck64.exe"
+
+    # Network sources on SYSVOL (domain-wide centrally managed files)
+    $GLBSYSMONBIN = "\\$fqdn\sysvol\$fqdn\Sysmon\$SYSMONBIN"
+    $GLBSYSMONCONFIG = "\\$fqdn\sysvol\$fqdn\Sysmon\$SYSMONCONF"
+    $GLBSIGCHECK = "\\$fqdn\sysvol\$fqdn\Sysmon\$SIGCHECK"
+
+    # --- Logging Setup ---
+    $LOGFILE = "$SYSMONDIR\Sysmon_Deployment.log"
+
+    # Function to write timestamped output to the console and a log file
+    function Write-Log {
+        param(
+            [Parameter(Mandatory=$true)]
+            [string]$Message
+        )
+        $Timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+        $LogEntry = "[$Timestamp] $Message"
+        # Write to console (for interactive testing)
+        Write-Output $LogEntry 
+        # Write to log file (for GPO deployment)
+        $LogEntry | Out-File -FilePath $LOGFILE -Append -Encoding UTF8
+    }
+
+    # Ensure local Sysmon directory exists for files and logging
+    if (!(Test-Path -Path $SYSMONDIR)) {
+        New-Item -ItemType Directory -Path $SYSMONDIR | Out-Null
+    }
+
+    Write-Log "--- Sysmon Deployment Script Started at $(Get-Date) ---"
+    $continue = $true
+
+    while ($continue) {
+
+        # 1) Ensure Sysmon service exists and is running
+        $sysmonStatus = Get-Service -Name "Sysmon64" -ErrorAction SilentlyContinue
+        
+        if ($sysmonStatus -eq $null) {
+            # Sysmon is not installed ($null)
+            Write-Log "Sysmon service not found. Installing..."
+            
+            # Not installed yet: create folder and copy required files
+            Copy-Item -Path $GLBSYSMONBIN -Destination $SYSMONDIR -Force
+            Copy-Item -Path $GLBSYSMONCONFIG -Destination $SYSMONDIR -Force
+            Copy-Item -Path $GLBSIGCHECK -Destination $SYSMONDIR -Force
+
+            Set-Location -Path $SYSMONDIR
+
+            # Install Sysmon with config (accept EULA silently)
+            $sysmonInstallOutput = & .\$SYSMONBIN -i $SYSMONCONF -accepteula 
+            
+            if ($LASTEXITCODE -eq 0) {
+                Write-Log "Sysmon installed successfully (Exit Code 0)."
+            } else {
+                Write-Log "CRITICAL ERROR: Sysmon installation failed with Exit Code $LASTEXITCODE."
+                Write-Log "Captured Sysmon Output/Error:"
+                $sysmonInstallOutput | ForEach-Object { Write-Log " > $_" }
+                Write-Log "Config file may be incompatible with the current binary."
+                Write-Log "--- Sysmon Deployment FAILED ---"
+                exit 1
+            }
+
+        } elseif ($sysmonStatus.Status -ne 'Running') {
+            # Sysmon is installed but not running
+            Write-Log "Sysmon service found but not running. Attempting to start service (Current Status: $($sysmonStatus.Status))."
+            Start-Service -Name "Sysmon64"
+
+            $sysmonStatusAfterStart = Get-Service -Name "Sysmon64" -ErrorAction SilentlyContinue
+            if ($sysmonStatusAfterStart.Status -eq 'Running') {
+                Write-Log "Successfully started Sysmon service."
+            } else {
+                Write-Log "WARNING: Failed to start Sysmon service. Current status: $($sysmonStatusAfterStart.Status)"
+            }
+        } else {
+            # Sysmon is installed AND running
+            Write-Log "Sysmon service is running."
+        }
+
+        # 2) Prepare environment and version tools
+        Set-Location -Path $SYSMONDIR
+        Remove-Item -Path "$SYSMONDIR\*.txt" -Force -ErrorAction SilentlyContinue | Out-Null
+        if (!(Test-Path -Path $SIGCHECK)) {
+            Copy-Item -Path $GLBSIGCHECK -Destination $SYSMONDIR -Force
+            Write-Log "Sigcheck copied from SYSVOL."
+        }
+
+        # 3) Compare Sysmon binary version (running vs SYSVOL)
+        Write-Log "Checking Sysmon binary versions..."
+        & .\$SIGCHECK -n -nobanner /accepteula $SYSMONBIN     > "$SYSMONDIR\runningver.txt"
+        & .\$SIGCHECK -n -nobanner /accepteula $GLBSYSMONBIN > "$SYSMONDIR\latestver.txt"
+
+        $runningver = Get-Content "$SYSMONDIR\runningver.txt"
+        $latestver  = Get-Content "$SYSMONDIR\latestver.txt"
+
+        Write-Log "Currently running sysmon: $runningver"
+        Write-Log "Latest sysmon is: $latestver from $GLBSYSMONBIN"
+        
+        if ($runningver -ne $latestver) {
+            Write-Log "Binary version difference detected ($runningver vs $latestver). Upgrading Sysmon..."
+            
+            Set-Location -Path $SYSMONDIR
+            $sysmonUninstallOutput = & .\$SYSMONBIN -u
+            
+            if ($LASTEXITCODE -ne 0) {
+                 Write-Log "WARNING: Sysmon uninstall failed with Exit Code $LASTEXITCODE. Continuing with reinstallation attempt."
+                 $sysmonUninstallOutput | ForEach-Object { Write-Log " > $_" }
+            } else {
+                 Write-Log "Old Sysmon successfully uninstalled (Exit Code 0)."
+            }
+            
+            Copy-Item -Path $GLBSYSMONBIN   -Destination $SYSMONDIR -Force
+            Copy-Item -Path $GLBSYSMONCONFIG -Destination $SYSMONDIR -Force
+            Copy-Item -Path $GLBSIGCHECK    -Destination $SYSMONDIR -Force
+            Write-Log "New binary and config files copied to local directory."
+
+            Set-Location -Path $SYSMONDIR
+            $sysmonUpgradeOutput = & .\$SYSMONBIN -i $SYSMONCONF -accepteula
+            
+            if ($LASTEXITCODE -eq 0) {
+                Write-Log "Sysmon binary successfully upgraded and service started via reinstallation (Exit Code 0)."
+            } else {
+                Write-Log "CRITICAL ERROR: Sysmon re-installation failed with Exit Code $LASTEXITCODE."
+                Write-Log "Captured Sysmon Output/Error:"
+                $sysmonUpgradeOutput | ForEach-Object { Write-Log " > $_" }
+                Write-Log "The binary is likely not running."
+                exit 1
+            }
+
+        } else {
+            Write-Log "Sysmon binary versions match. Checking configuration..."
+            
+            Remove-Item -Path "runningconfver.txt","latestconfver.txt" -Force -ErrorAction SilentlyContinue | Out-Null
+            if (!(Test-Path -Path $SIGCHECK)) {
+                Copy-Item -Path $GLBSIGCHECK -Destination $SYSMONDIR -Force
+            }
+
+            & .\$SIGCHECK -h -c -nobanner /accepteula $SYSMONCONF     > "$SYSMONDIR\runningconfver.txt"
+            & .\$SIGCHECK -h -c -nobanner /accepteula $GLBSYSMONCONFIG > "$SYSMONDIR\latestconfver.txt"
+
+            $runningconfver = (Get-Content "$SYSMONDIR\runningconfver.txt" | Select-Object -Skip 1 | Select-Object -First 1).Split(",")[10]
+            $latestconfver  = (Get-Content "$SYSMONDIR\latestconfver.txt"  | Select-Object -Skip 1 | Select-Object -First 1).Split(",")[10]
+            
+            if ($runningconfver -ne $latestconfver) {
+                Write-Log "Configuration difference detected. Applying new configuration..."
+                
+                Copy-Item -Path $GLBSYSMONCONFIG -Destination $SYSMONCONF -Force
+                Write-Log "New configuration file copied locally."
+                
+                $sysmonConfigOutput = & .\$SYSMONBIN -c $SYSMONCONF
+                
+                if ($LASTEXITCODE -eq 0) {
+                    Write-Log "New configuration applied using Sysmon -c successfully (Exit Code 0)."
+                } else {
+                    Write-Log "CRITICAL ERROR: Configuration update failed with Exit Code $LASTEXITCODE."
+                    Write-Log "Captured Sysmon Output/Error:"
+                    $sysmonConfigOutput | ForEach-Object { Write-Log " > $_" }
+                    Write-Log "The installed Sysmon binary version may be too old to parse the new configuration file."
+                    exit 1
+                }
+            } else {
+                Write-Log "Configuration already up-to-date."
+            }
+        }
+        
+        # Exit after one pass
+        $continue = $false
+    }
+
+    Write-Log "--- Sysmon Deployment Script Finished ---"
